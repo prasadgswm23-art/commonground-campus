@@ -1,0 +1,360 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import {
+  Award,
+  Building2,
+  Calendar,
+  Check,
+  Edit3,
+  Lock,
+  MapPin,
+  MessageSquare,
+  ShieldCheck,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import type { UserProfile } from "@/types/domain";
+import {
+  sampleCommunities,
+  sampleEvents,
+  samplePosts,
+} from "@/data/sampleData";
+import {
+  Avatar,
+  Badge,
+  Button,
+  ButtonLink,
+  Card,
+  EmptyState,
+} from "@/components/ui/Primitives";
+import { PostCard } from "@/components/social/PostCard";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+
+export function ProfileView({
+  profile,
+  isOwnProfile = false,
+  currentUserId,
+  initialFollowing = false,
+}: {
+  profile: UserProfile;
+  isOwnProfile?: boolean;
+  currentUserId?: string | null;
+  initialFollowing?: boolean;
+}) {
+  const [following, setFollowing] = useState(initialFollowing);
+  const [followBusy, setFollowBusy] = useState(false);
+  const [connectionRequested, setConnectionRequested] = useState(false);
+
+  const canPersistFollow = Boolean(
+    currentUserId && !profile.isSample && isSupabaseConfigured()
+  );
+
+  const handleToggleFollow = async () => {
+    if (!canPersistFollow || !currentUserId) {
+      setFollowing((prev) => !prev);
+      return;
+    }
+    setFollowBusy(true);
+    try {
+      const supabase = createClient();
+      if (following) {
+        const { error } = await supabase
+          .from("follows")
+          .delete()
+          .eq("follower_id", currentUserId)
+          .eq("following_id", profile.id);
+        if (!error) setFollowing(false);
+      } else {
+        const { error } = await supabase.from("follows").insert({
+          follower_id: currentUserId,
+          following_id: profile.id,
+          status: profile.profileVisibility === "private" ? "pending" : "accepted",
+        });
+        if (!error) setFollowing(true);
+      }
+    } finally {
+      setFollowBusy(false);
+    }
+  };
+
+  const userPosts = samplePosts.filter((p) => p.authorId === profile.id);
+  const joinedCommunities = sampleCommunities.filter((c) =>
+    profile.joinedCommunityIds.includes(c.id)
+  );
+  const attendingEvents = sampleEvents.filter((e) =>
+    profile.attendingEventIds.includes(e.id)
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* Cover & Identity Card */}
+      <Card className="overflow-hidden">
+        <div className="h-32 bg-gradient-to-r from-indigo-900/70 via-violet-900/60 to-slate-900 sm:h-40" />
+        <div className="px-5 pb-6 sm:px-8">
+          <div className="-mt-10 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div className="flex items-end gap-4">
+              <Avatar
+                initials={profile.avatarInitials}
+                tone={profile.avatarTone}
+                src={profile.avatarUrl}
+                alt={profile.displayName}
+                size="xl"
+              />
+              <div className="pb-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-xl font-bold text-white sm:text-2xl">
+                    {profile.displayName}
+                  </h2>
+                  {profile.isVerifiedFaculty ? (
+                    <Badge variant="emerald">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      Verified Faculty
+                    </Badge>
+                  ) : (
+                    <Badge variant="indigo">{profile.affiliationStatus}</Badge>
+                  )}
+                </div>
+                <p className="text-sm text-slate-400">@{profile.username}</p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {isOwnProfile ? (
+                <>
+                  <ButtonLink href="/profile/edit" variant="primary">
+                    <Edit3 className="h-4 w-4" />
+                    Edit Profile
+                  </ButtonLink>
+                  <ButtonLink href="/settings" variant="secondary">
+                    Privacy & Settings
+                  </ButtonLink>
+                </>
+              ) : (
+                <>
+                  <Button
+                    variant={following ? "secondary" : "primary"}
+                    disabled={followBusy}
+                    onClick={handleToggleFollow}
+                  >
+                    {following ? (
+                      <>
+                        <Check className="h-4 w-4" />
+                        Following
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="h-4 w-4" />
+                        Follow
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => setConnectionRequested((prev) => !prev)}
+                  >
+                    {connectionRequested ? "Request Sent (Prototype)" : "Connect"}
+                  </Button>
+                  <ButtonLink href="/messages" variant="ghost">
+                    <MessageSquare className="h-4 w-4" />
+                    Message
+                  </ButtonLink>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Prominent College Identity */}
+          <div className="mt-5 rounded-xl border border-indigo-500/25 bg-indigo-950/35 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Building2 className="h-5 w-5 text-indigo-300" />
+                <div>
+                  <p className="text-sm font-semibold text-white">
+                    {profile.collegeName}
+                  </p>
+                  <p className="text-xs text-indigo-200">
+                    {profile.departmentName} · {profile.course} · {profile.academicYear}
+                  </p>
+                </div>
+              </div>
+              <Badge variant="outline" className="text-[11px]">
+                <Lock className="h-3 w-3" />
+                Visibility: {profile.profileVisibility}
+              </Badge>
+            </div>
+          </div>
+
+          <p className="mt-4 text-sm leading-relaxed text-slate-200">{profile.bio}</p>
+
+          {/* Location & Optional Public Info */}
+          <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-slate-400">
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin className="h-3.5 w-3.5 text-slate-500" />
+              {profile.city}
+            </span>
+            {profile.showHometown && profile.hometown ? (
+              <span>Hometown: {profile.hometown}</span>
+            ) : null}
+            {profile.showLanguages && profile.languages.length > 0 ? (
+              <span>Languages: {profile.languages.join(", ")}</span>
+            ) : null}
+          </div>
+
+          {/* Social Counts */}
+          <div className="mt-5 flex flex-wrap gap-6 border-t border-slate-800/80 pt-4 text-sm">
+            <div>
+              <span className="font-semibold text-white">
+                {profile.followersCount + (following ? 1 : 0)}
+              </span>{" "}
+              <span className="text-slate-400">Followers</span>
+            </div>
+            <div>
+              <span className="font-semibold text-white">{profile.followingCount}</span>{" "}
+              <span className="text-slate-400">Following</span>
+            </div>
+            <div>
+              <span className="font-semibold text-white">{joinedCommunities.length}</span>{" "}
+              <span className="text-slate-400">Communities</span>
+            </div>
+            <div>
+              <span className="font-semibold text-white">{attendingEvents.length}</span>{" "}
+              <span className="text-slate-400">Events</span>
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {/* Talents, Interests & Goals */}
+      <div className="grid gap-5 md:grid-cols-2">
+        <Card className="p-5">
+          <h3 className="text-sm font-semibold text-white">Talents & Skills</h3>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {profile.talents.map((t) => (
+              <Badge key={t} variant="violet">
+                {t}
+              </Badge>
+            ))}
+          </div>
+
+          <h3 className="mt-5 text-sm font-semibold text-white">Interests & Hobbies</h3>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {profile.interests.map((i) => (
+              <Badge key={i} variant="outline">
+                {i}
+              </Badge>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="p-5">
+          <h3 className="text-sm font-semibold text-white">Shared Goals</h3>
+          <ul className="mt-3 space-y-2 text-sm text-slate-300">
+            {profile.goals.map((goal) => (
+              <li key={goal} className="flex items-start gap-2">
+                <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-indigo-400" />
+                <span>{goal}</span>
+              </li>
+            ))}
+          </ul>
+
+          {profile.achievements.length > 0 ? (
+            <>
+              <h3 className="mt-5 flex items-center gap-1.5 text-sm font-semibold text-white">
+                <Award className="h-4 w-4 text-amber-400" />
+                Projects & Achievements
+              </h3>
+              <div className="mt-3 space-y-2.5">
+                {profile.achievements.map((ach) => (
+                  <div
+                    key={ach.title}
+                    className="rounded-xl border border-slate-800 bg-[#0b1122] p-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-semibold text-white">{ach.title}</p>
+                      <span className="text-[11px] text-slate-400">{ach.year}</span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-400">{ach.description}</p>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : null}
+        </Card>
+      </div>
+
+      {/* Communities & Events */}
+      <div className="grid gap-5 md:grid-cols-2">
+        <Card className="p-5">
+          <div className="flex items-center justify-between">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+              <Users className="h-4 w-4 text-indigo-300" />
+              Communities Joined
+            </h3>
+            <Link href="/communities" className="text-xs text-indigo-300 hover:text-indigo-200">
+              Browse
+            </Link>
+          </div>
+          <div className="mt-3 space-y-2">
+            {joinedCommunities.map((comm) => (
+              <Link
+                key={comm.id}
+                href={`/communities/${comm.slug}`}
+                className="block rounded-xl border border-slate-800 bg-[#0b1122] px-3.5 py-2.5 hover:border-indigo-500/40"
+              >
+                <p className="text-sm font-medium text-white">{comm.name}</p>
+                <p className="text-xs text-slate-400">
+                  {comm.category} · {comm.memberCount} members
+                </p>
+              </Link>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="p-5">
+          <div className="flex items-center justify-between">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+              <Calendar className="h-4 w-4 text-violet-300" />
+              Events Participated In
+            </h3>
+            <Link href="/events" className="text-xs text-indigo-300 hover:text-indigo-200">
+              All Events
+            </Link>
+          </div>
+          <div className="mt-3 space-y-2">
+            {attendingEvents.length > 0 ? (
+              attendingEvents.map((evt) => (
+                <div
+                  key={evt.id}
+                  className="rounded-xl border border-slate-800 bg-[#0b1122] px-3.5 py-2.5"
+                >
+                  <p className="text-sm font-medium text-white">{evt.title}</p>
+                  <p className="text-xs text-slate-400">
+                    {evt.dateLabel} · {evt.venue}
+                  </p>
+                </div>
+              ))
+            ) : (
+              <p className="text-xs text-slate-400">No upcoming events listed yet.</p>
+            )}
+          </div>
+        </Card>
+      </div>
+
+      {/* Posts */}
+      <div className="space-y-4">
+        <h3 className="text-base font-semibold text-white">Recent Posts</h3>
+        {userPosts.length > 0 ? (
+          userPosts.map((post) => <PostCard key={post.id} post={post} />)
+        ) : (
+          <EmptyState
+            icon={<Users className="h-6 w-6" />}
+            title="No posts yet"
+            description="Posts shared by this member will appear here."
+          />
+        )}
+      </div>
+    </div>
+  );
+}

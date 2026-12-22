@@ -1,0 +1,132 @@
+"use client";
+
+import React, { Suspense, useEffect, useState } from "react";
+import { useParams } from "next/navigation";
+import { User } from "lucide-react";
+import { AppShell } from "@/components/layout/AppShell";
+import { ProfileView } from "@/components/social/ProfileView";
+import { ButtonLink, Card, EmptyState } from "@/components/ui/Primitives";
+import { sampleProfiles } from "@/data/sampleData";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import {
+  mapDbProfileToUserProfile,
+  type DbProfileRow,
+} from "@/lib/supabase/queries";
+import type { UserProfile } from "@/types/domain";
+
+function UserProfileContent() {
+  const params = useParams<{ username: string }>();
+  const username = params?.username ?? "";
+
+  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [isFollowing, setIsFollowing] = useState(false);
+
+  useEffect(() => {
+    const load = async () => {
+      if (isSupabaseConfigured()) {
+        const supabase = createClient();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        setCurrentUserId(user?.id ?? null);
+
+        const { data: row } = await supabase
+          .from("profiles")
+          .select("*, colleges(id, name, short_name), departments(id, name)")
+          .eq("username", username)
+          .maybeSingle();
+
+        if (row) {
+          const [{ count: followersCount }, { count: followingCount }, followCheck] =
+            await Promise.all([
+              supabase
+                .from("follows")
+                .select("*", { count: "exact", head: true })
+                .eq("following_id", row.id)
+                .eq("status", "accepted"),
+              supabase
+                .from("follows")
+                .select("*", { count: "exact", head: true })
+                .eq("follower_id", row.id)
+                .eq("status", "accepted"),
+              user
+                ? supabase
+                    .from("follows")
+                    .select("id")
+                    .eq("follower_id", user.id)
+                    .eq("following_id", row.id)
+                    .maybeSingle()
+                : Promise.resolve({ data: null }),
+            ]);
+
+          setIsFollowing(Boolean(followCheck.data));
+          setProfile(
+            mapDbProfileToUserProfile(row as unknown as DbProfileRow, {
+              followers: followersCount ?? 0,
+              following: followingCount ?? 0,
+            })
+          );
+          setLoading(false);
+          return;
+        }
+      }
+
+      const fallback = sampleProfiles.find((p) => p.username === username) ?? null;
+      setProfile(fallback ? { ...fallback, isSample: true } : null);
+      setLoading(false);
+    };
+
+    if (username) load();
+  }, [username]);
+
+  if (loading) {
+    return (
+      <AppShell title="Profile" subtitle="Loading profile...">
+        <Card className="p-6 text-sm text-slate-400">Loading...</Card>
+      </AppShell>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <AppShell title="Profile not found" subtitle="This user may be private or does not exist">
+        <EmptyState
+          icon={<User className="h-6 w-6" />}
+          title="Profile unavailable"
+          description="We couldn't find this profile, or its visibility settings restrict access."
+          action={<ButtonLink href="/discover">Back to Discover</ButtonLink>}
+        />
+      </AppShell>
+    );
+  }
+
+  return (
+    <AppShell
+      title={profile.displayName}
+      subtitle={`${profile.collegeName} · ${profile.departmentName}`}
+    >
+      <ProfileView
+        profile={profile}
+        isOwnProfile={Boolean(currentUserId && currentUserId === profile.id)}
+        currentUserId={currentUserId}
+        initialFollowing={isFollowing}
+      />
+    </AppShell>
+  );
+}
+
+export default function UserProfilePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-[#070b16] text-sm text-slate-400">
+          Loading profile...
+        </div>
+      }
+    >
+      <UserProfileContent />
+    </Suspense>
+  );
+}
