@@ -79,7 +79,7 @@ export function mapDbProfileToUserProfile(
     avatarTone: "from-indigo-500 to-violet-600",
     avatarUrl: row.avatar_url,
     isSample: false,
-    bio: row.bio || "Student on CommonGround.",
+    bio: row.bio || "Student on Cupid.",
     role: row.role,
     isVerifiedFaculty: row.role === "faculty" && row.affiliation_status === "Verified Faculty",
     affiliationStatus: row.affiliation_status,

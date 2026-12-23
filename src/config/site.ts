@@ -20,8 +20,8 @@ export interface NavItem {
  * Change `name`, `tagline`, or `shortName` here to rebrand the entire platform.
  */
 export const siteConfig = {
-  name: "CommonGround",
-  shortName: "CG",
+  name: "Cupid",
+  shortName: "CU",
   tagline: "Discover your campus, classmates, and communities.",
   description:
     "A student-first social discovery and college community network structured around colleges, departments, courses, talents, events, and shared goals.",
