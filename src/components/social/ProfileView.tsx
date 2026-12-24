@@ -15,7 +15,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import type { UserProfile } from "@/types/domain";
+import type { Post, UserProfile } from "@/types/domain";
 import {
   sampleCommunities,
   sampleEvents,
@@ -37,15 +37,22 @@ export function ProfileView({
   isOwnProfile = false,
   currentUserId,
   initialFollowing = false,
+  posts,
 }: {
   profile: UserProfile;
   isOwnProfile?: boolean;
   currentUserId?: string | null;
   initialFollowing?: boolean;
+  posts?: Post[];
 }) {
   const [following, setFollowing] = useState(initialFollowing);
   const [followBusy, setFollowBusy] = useState(false);
   const [connectionRequested, setConnectionRequested] = useState(false);
+
+  const userPosts =
+    posts !== undefined
+      ? posts
+      : samplePosts.filter((p) => p.authorId === profile.id);
 
   const canPersistFollow = Boolean(
     currentUserId && !profile.isSample && isSupabaseConfigured()
@@ -79,7 +86,6 @@ export function ProfileView({
     }
   };
 
-  const userPosts = samplePosts.filter((p) => p.authorId === profile.id);
   const joinedCommunities = sampleCommunities.filter((c) =>
     profile.joinedCommunityIds.includes(c.id)
   );

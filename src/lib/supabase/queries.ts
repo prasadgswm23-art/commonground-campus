@@ -1,5 +1,7 @@
 import type {
   MessagingPermission,
+  Post,
+  PostType,
   ProfileVisibility,
   UserProfile,
   UserRole,
@@ -105,5 +107,51 @@ export function mapDbProfileToUserProfile(
     attendingEventIds: [],
     profileVisibility: row.profile_visibility,
     messagingPermission: row.messaging_permission,
+  };
+}
+
+export interface DbPostRow {
+  id: string;
+  author_id: string;
+  college_id: string | null;
+  department_id: string | null;
+  post_type: PostType;
+  content: string;
+  image_url: string | null;
+  is_official: boolean;
+  created_at: string;
+  profiles?: DbProfileRow | DbProfileRow[] | null;
+}
+
+export function formatRelativeTime(isoDate: string): string {
+  const diffMs = Date.now() - new Date(isoDate).getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(isoDate).toLocaleDateString();
+}
+
+export function mapDbPostToPost(row: DbPostRow): Post {
+  const rawAuthor = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
+  const author = rawAuthor ? mapDbProfileToUserProfile(rawAuthor) : undefined;
+
+  return {
+    id: row.id,
+    authorId: row.author_id,
+    author,
+    collegeId: row.college_id ?? author?.collegeId ?? "",
+    departmentId: row.department_id ?? author?.departmentId ?? undefined,
+    postType: row.post_type,
+    isOfficial: row.is_official,
+    content: row.content,
+    imageUrl: row.image_url,
+    isSample: false,
+    createdAt: formatRelativeTime(row.created_at),
+    likesCount: 0,
+    commentsCount: 0,
   };
 }

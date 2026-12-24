@@ -24,7 +24,7 @@ const postTypeLabels: Record<Post["postType"], string> = {
 };
 
 export function PostCard({ post }: { post: Post }) {
-  const author = sampleProfiles.find((p) => p.id === post.authorId);
+  const author = post.author ?? sampleProfiles.find((p) => p.id === post.authorId);
   const college = sampleColleges.find((c) => c.id === post.collegeId);
   const [liked, setLiked] = useState(false);
   const [reported, setReported] = useState(false);
@@ -38,7 +38,12 @@ export function PostCard({ post }: { post: Post }) {
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           <Link href={`/profile/${author.username}`}>
-            <Avatar initials={author.avatarInitials} tone={author.avatarTone} />
+            <Avatar
+              initials={author.avatarInitials}
+              tone={author.avatarTone}
+              src={author.avatarUrl}
+              alt={author.displayName}
+            />
           </Link>
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -83,9 +88,19 @@ export function PostCard({ post }: { post: Post }) {
         </div>
       ) : null}
 
-      <p className="mt-3 text-sm leading-relaxed text-slate-200">{post.content}</p>
+      <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-slate-200">
+        {post.content}
+      </p>
 
-      {post.imageLabel ? (
+      {post.imageUrl ? (
+        <div className="mt-4 overflow-hidden rounded-xl border border-slate-800 bg-[#070b16]">
+          <img
+            src={post.imageUrl}
+            alt="Post attachment"
+            className="max-h-[420px] w-full object-cover"
+          />
+        </div>
+      ) : post.imageLabel ? (
         <div className="mt-4 flex flex-col items-center justify-center rounded-xl border border-slate-800 bg-gradient-to-br from-indigo-950/60 via-[#0e1528] to-violet-950/50 px-6 py-10 text-center">
           <ImageIcon className="mb-2 h-7 w-7 text-indigo-300" />
           <p className="text-xs font-medium text-slate-300">{post.imageLabel}</p>

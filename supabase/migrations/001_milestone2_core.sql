@@ -200,6 +200,16 @@ create policy "Departments are publicly readable"
   to anon, authenticated
   using (true);
 
+create or replace function public.get_my_college_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select college_id from public.profiles where id = auth.uid();
+$$;
+
 -- Profiles: respect visibility settings
 drop policy if exists "Profiles respect visibility" on public.profiles;
 create policy "Profiles respect visibility"
@@ -211,12 +221,8 @@ create policy "Profiles respect visibility"
     or (
       profile_visibility = 'college_only'
       and auth.uid() is not null
-      and exists (
-        select 1 from public.profiles viewer
-        where viewer.id = auth.uid()
-          and viewer.college_id is not null
-          and viewer.college_id = profiles.college_id
-      )
+      and profiles.college_id is not null
+      and profiles.college_id = public.get_my_college_id()
     )
     or (
       profile_visibility = 'private'

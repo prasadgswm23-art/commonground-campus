@@ -9,10 +9,12 @@ import { ButtonLink, Card, EmptyState } from "@/components/ui/Primitives";
 import { sampleProfiles } from "@/data/sampleData";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import {
+  mapDbPostToPost,
   mapDbProfileToUserProfile,
+  type DbPostRow,
   type DbProfileRow,
 } from "@/lib/supabase/queries";
-import type { UserProfile } from "@/types/domain";
+import type { Post, UserProfile } from "@/types/domain";
 
 function UserProfileContent() {
   const params = useParams<{ username: string }>();
@@ -20,6 +22,7 @@ function UserProfileContent() {
 
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [posts, setPosts] = useState<Post[] | undefined>(undefined);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [isFollowing, setIsFollowing] = useState(false);
 
@@ -39,34 +42,53 @@ function UserProfileContent() {
           .maybeSingle();
 
         if (row) {
-          const [{ count: followersCount }, { count: followingCount }, followCheck] =
-            await Promise.all([
-              supabase
-                .from("follows")
-                .select("*", { count: "exact", head: true })
-                .eq("following_id", row.id)
-                .eq("status", "accepted"),
-              supabase
-                .from("follows")
-                .select("*", { count: "exact", head: true })
-                .eq("follower_id", row.id)
-                .eq("status", "accepted"),
-              user
-                ? supabase
-                    .from("follows")
-                    .select("id")
-                    .eq("follower_id", user.id)
-                    .eq("following_id", row.id)
-                    .maybeSingle()
-                : Promise.resolve({ data: null }),
-            ]);
+          const [
+            { count: followersCount },
+            { count: followingCount },
+            followCheck,
+            { data: postRows },
+          ] = await Promise.all([
+            supabase
+              .from("follows")
+              .select("*", { count: "exact", head: true })
+              .eq("following_id", row.id)
+              .eq("status", "accepted"),
+            supabase
+              .from("follows")
+              .select("*", { count: "exact", head: true })
+              .eq("follower_id", row.id)
+              .eq("status", "accepted"),
+            user
+              ? supabase
+                  .from("follows")
+                  .select("id")
+                  .eq("follower_id", user.id)
+                  .eq("following_id", row.id)
+                  .maybeSingle()
+              : Promise.resolve({ data: null }),
+            supabase
+              .from("posts")
+              .select(
+                "id, author_id, college_id, department_id, post_type, content, image_url, is_official, created_at"
+              )
+              .eq("author_id", row.id)
+              .order("created_at", { ascending: false }),
+          ]);
 
           setIsFollowing(Boolean(followCheck.data));
-          setProfile(
-            mapDbProfileToUserProfile(row as unknown as DbProfileRow, {
+          const mappedProfile = mapDbProfileToUserProfile(
+            row as unknown as DbProfileRow,
+            {
               followers: followersCount ?? 0,
               following: followingCount ?? 0,
-            })
+            }
+          );
+          setProfile(mappedProfile);
+          setPosts(
+            ((postRows as unknown as DbPostRow[]) ?? []).map((p) => ({
+              ...mapDbPostToPost(p),
+              author: mappedProfile,
+            }))
           );
           setLoading(false);
           return;
@@ -112,6 +134,7 @@ function UserProfileContent() {
         isOwnProfile={Boolean(currentUserId && currentUserId === profile.id)}
         currentUserId={currentUserId}
         initialFollowing={isFollowing}
+        posts={posts}
       />
     </AppShell>
   );

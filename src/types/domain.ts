@@ -104,6 +104,7 @@ export type PostType =
 export interface Post {
   id: string;
   authorId: string;
+  author?: UserProfile;
   collegeId: string;
   departmentId?: string;
   communityId?: string;
@@ -111,7 +112,9 @@ export interface Post {
   postType: PostType;
   isOfficial?: boolean;
   content: string;
+  imageUrl?: string | null;
   imageLabel?: string;
+  isSample?: boolean;
   createdAt: string;
   likesCount: number;
   commentsCount: number;

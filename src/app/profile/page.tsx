@@ -7,14 +7,17 @@ import { ProfileView } from "@/components/social/ProfileView";
 import { ButtonLink, Card, EmptyState } from "@/components/ui/Primitives";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import {
+  mapDbPostToPost,
   mapDbProfileToUserProfile,
+  type DbPostRow,
   type DbProfileRow,
 } from "@/lib/supabase/queries";
-import type { UserProfile } from "@/types/domain";
+import type { Post, UserProfile } from "@/types/domain";
 
 export default function MyProfilePage() {
   const [loading, setLoading] = useState(() => isSupabaseConfigured());
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [posts, setPosts] = useState<Post[]>([]);
   const [userId, setUserId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,32 +37,53 @@ export default function MyProfilePage() {
       }
       setUserId(user.id);
 
-      const [{ data: row }, { count: followersCount }, { count: followingCount }] =
-        await Promise.all([
-          supabase
-            .from("profiles")
-            .select("*, colleges(id, name, short_name), departments(id, name)")
-            .eq("id", user.id)
-            .maybeSingle(),
-          supabase
-            .from("follows")
-            .select("*", { count: "exact", head: true })
-            .eq("following_id", user.id)
-            .eq("status", "accepted"),
-          supabase
-            .from("follows")
-            .select("*", { count: "exact", head: true })
-            .eq("follower_id", user.id)
-            .eq("status", "accepted"),
-        ]);
+      const [
+        { data: row },
+        { count: followersCount },
+        { count: followingCount },
+        { data: postRows },
+      ] = await Promise.all([
+        supabase
+          .from("profiles")
+          .select("*, colleges(id, name, short_name), departments(id, name)")
+          .eq("id", user.id)
+          .maybeSingle(),
+        supabase
+          .from("follows")
+          .select("*", { count: "exact", head: true })
+          .eq("following_id", user.id)
+          .eq("status", "accepted"),
+        supabase
+          .from("follows")
+          .select("*", { count: "exact", head: true })
+          .eq("follower_id", user.id)
+          .eq("status", "accepted"),
+        supabase
+          .from("posts")
+          .select(
+            "id, author_id, college_id, department_id, post_type, content, image_url, is_official, created_at"
+          )
+          .eq("author_id", user.id)
+          .order("created_at", { ascending: false }),
+      ]);
 
       if (row) {
-        setProfile(
-          mapDbProfileToUserProfile(row as unknown as DbProfileRow, {
+        const mappedProfile = mapDbProfileToUserProfile(
+          row as unknown as DbProfileRow,
+          {
             followers: followersCount ?? 0,
             following: followingCount ?? 0,
-          })
+          }
         );
+        setProfile(mappedProfile);
+        if (postRows) {
+          setPosts(
+            (postRows as unknown as DbPostRow[]).map((p) => ({
+              ...mapDbPostToPost(p),
+              author: mappedProfile,
+            }))
+          );
+        }
       }
       setLoading(false);
     };
@@ -103,7 +127,12 @@ export default function MyProfilePage() {
       title="My Profile"
       subtitle={`${profile.collegeName} · ${profile.departmentName}`}
     >
-      <ProfileView profile={profile} isOwnProfile currentUserId={userId} />
+      <ProfileView
+        profile={profile}
+        isOwnProfile
+        currentUserId={userId}
+        posts={posts}
+      />
     </AppShell>
   );
 }
