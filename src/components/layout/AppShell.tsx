@@ -21,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { siteConfig, type NavItem } from "@/config/site";
-import { Avatar, Badge } from "@/components/ui/Primitives";
+import { Avatar } from "@/components/ui/Primitives";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { getInitials } from "@/lib/supabase/queries";
 
@@ -52,6 +52,7 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [authUser, setAuthUser] = useState<{
     id: string;
     displayName: string;
@@ -63,22 +64,40 @@ export function AppShell({
   useEffect(() => {
     if (!isSupabaseConfigured()) return;
     const supabase = createClient();
+    let isMounted = true;
+
+    const refreshUnread = async (uid: string) => {
+      const { count } = await supabase
+        .from("messages")
+        .select("*", { count: "exact", head: true })
+        .eq("is_read", false)
+        .neq("sender_id", uid);
+      if (isMounted) {
+        setUnreadCount(count ?? 0);
+      }
+    };
 
     const loadUser = async () => {
       const {
         data: { user },
       } = await supabase.auth.getUser();
+      if (!isMounted) return;
       if (!user) {
         setAuthUser(null);
+        setUnreadCount(0);
         return;
       }
 
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("display_name, full_name, avatar_url, course, colleges(short_name)")
-        .eq("id", user.id)
-        .maybeSingle();
+      const [{ data: profile }] = await Promise.all([
+        supabase
+          .from("profiles")
+          .select("display_name, full_name, avatar_url, course, colleges(short_name)")
+          .eq("id", user.id)
+          .maybeSingle(),
+        refreshUnread(user.id),
+      ]);
 
+      if (!isMounted) return;
       const name =
         profile?.display_name ||
         profile?.full_name ||
@@ -100,7 +119,57 @@ export function AppShell({
     };
 
     loadUser();
+
+    return () => {
+      isMounted = false;
+    };
   }, [pathname]);
+
+  // Subscribe to Realtime message inserts/updates for live unread badge
+  useEffect(() => {
+    if (!authUser?.id || !isSupabaseConfigured()) return;
+    const supabase = createClient();
+
+    const fetchUnread = async () => {
+      const { count } = await supabase
+        .from("messages")
+        .select("*", { count: "exact", head: true })
+        .eq("is_read", false)
+        .neq("sender_id", authUser.id);
+      setUnreadCount(count ?? 0);
+    };
+
+    const onLocalRead = () => {
+      fetchUnread();
+    };
+    window.addEventListener("cupid:messages-read", onLocalRead);
+
+    const channel = supabase
+      .channel(`unread-badge-${authUser.id}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "messages" },
+        (payload) => {
+          const msg = payload.new as { sender_id?: string; is_read?: boolean };
+          if (msg.sender_id !== authUser.id && !msg.is_read) {
+            fetchUnread();
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "messages" },
+        () => {
+          fetchUnread();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      window.removeEventListener("cupid:messages-read", onLocalRead);
+      supabase.removeChannel(channel);
+    };
+  }, [authUser?.id]);
 
   const handleSignOut = async () => {
     if (!isSupabaseConfigured()) return;
@@ -129,7 +198,18 @@ export function AppShell({
           </span>
         </Link>
         <div className="flex items-center gap-2">
-          <Badge variant="indigo">Prototype</Badge>
+          <Link
+            href="/messages"
+            aria-label="Messages"
+            className="relative rounded-xl border border-slate-800 bg-slate-900/70 p-2 text-slate-200 hover:bg-slate-800"
+          >
+            <MessageSquare className="h-5 w-5" />
+            {unreadCount > 0 ? (
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 text-[10px] font-bold text-white ring-2 ring-[#0a1020]">
+                {unreadCount > 9 ? "9+" : unreadCount}
+              </span>
+            ) : null}
+          </Link>
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
@@ -263,7 +343,12 @@ export function AppShell({
                         active ? "text-indigo-300" : "text-slate-400"
                       }`}
                     />
-                    <span>{item.label}</span>
+                    <span className="flex-1">{item.label}</span>
+                    {item.href === "/messages" && unreadCount > 0 ? (
+                      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-violet-500 px-1.5 text-[11px] font-bold text-white">
+                        {unreadCount > 99 ? "99+" : unreadCount}
+                      </span>
+                    ) : null}
                   </Link>
                 );
               })}
@@ -335,7 +420,21 @@ export function AppShell({
                   <p className="mt-1 text-sm text-slate-400">{subtitle}</p>
                 ) : null}
               </div>
-              {rightAction ? <div className="shrink-0">{rightAction}</div> : null}
+              <div className="flex items-center gap-2.5 shrink-0">
+                <Link
+                  href="/messages"
+                  className="relative hidden items-center gap-2 rounded-xl border border-slate-800 bg-[#0e1528] px-3.5 py-2 text-xs font-medium text-slate-200 transition-colors hover:border-indigo-500/40 hover:bg-slate-800/80 lg:inline-flex"
+                >
+                  <MessageSquare className="h-4 w-4 text-indigo-300" />
+                  <span>Messages</span>
+                  {unreadCount > 0 ? (
+                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 text-[10px] font-bold text-white">
+                      {unreadCount > 99 ? "99+" : unreadCount}
+                    </span>
+                  ) : null}
+                </Link>
+                {rightAction ? <div>{rightAction}</div> : null}
+              </div>
             </div>
           </div>
 
@@ -355,11 +454,18 @@ export function AppShell({
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-medium ${
+              className={`relative flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-medium ${
                 active ? "text-indigo-300" : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              <Icon className="h-5 w-5" />
+              <div className="relative">
+                <Icon className="h-5 w-5" />
+                {item.href === "/messages" && unreadCount > 0 ? (
+                  <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 text-[10px] font-bold text-white ring-2 ring-[#0a1020]">
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </span>
+                ) : null}
+              </div>
               <span>{item.label === "Discover People" ? "Discover" : item.label === "My Profile" ? "Profile" : item.label}</span>
             </Link>
           );

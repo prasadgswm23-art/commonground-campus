@@ -24,6 +24,7 @@ interface ConversationListItem {
   otherUser: UserProfile;
   lastMessage: string;
   updatedAt: string;
+  unreadCount: number;
 }
 
 export default function MessagesPage() {
@@ -62,14 +63,22 @@ export default function MessagesPage() {
       const convIds = convRows.map((c) => c.id);
       const { data: recentMsgs } = await supabase
         .from("messages")
-        .select("conversation_id, content, created_at")
+        .select("conversation_id, sender_id, content, is_read, created_at")
         .in("conversation_id", convIds)
         .order("created_at", { ascending: false });
 
       const lastMsgByConv = new Map<string, { content: string; created_at: string }>();
+      const unreadByConv = new Map<string, number>();
+
       for (const m of recentMsgs ?? []) {
         if (!lastMsgByConv.has(m.conversation_id)) {
           lastMsgByConv.set(m.conversation_id, m);
+        }
+        if (!m.is_read && m.sender_id !== user.id) {
+          unreadByConv.set(
+            m.conversation_id,
+            (unreadByConv.get(m.conversation_id) ?? 0) + 1
+          );
         }
       }
 
@@ -88,6 +97,7 @@ export default function MessagesPage() {
           otherUser,
           lastMessage: lastMsg?.content ?? "Start a conversation",
           updatedAt: formatRelativeTime(lastMsg?.created_at ?? row.updated_at),
+          unreadCount: unreadByConv.get(row.id) ?? 0,
         });
       }
 
@@ -96,6 +106,21 @@ export default function MessagesPage() {
     };
 
     loadConversations();
+
+    const channel = supabase
+      .channel("messages-inbox-live")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "messages" },
+        () => {
+          loadConversations();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   if (loading) {
@@ -145,7 +170,11 @@ export default function MessagesPage() {
             <Link
               key={conv.id}
               href={`/messages/${conv.id}`}
-              className="block rounded-2xl border border-slate-800/80 bg-[#0e1528]/90 p-4 transition-colors hover:border-indigo-500/40 hover:bg-[#121b33]"
+              className={`block rounded-2xl border p-4 transition-colors hover:border-indigo-500/40 hover:bg-[#121b33] ${
+                conv.unreadCount > 0
+                  ? "border-violet-500/40 bg-violet-950/20"
+                  : "border-slate-800/80 bg-[#0e1528]/90"
+              }`}
             >
               <div className="flex items-center justify-between gap-4">
                 <div className="flex min-w-0 items-center gap-3.5">
@@ -163,8 +192,19 @@ export default function MessagesPage() {
                       <Badge variant="indigo">
                         {conv.otherUser.collegeShortName}
                       </Badge>
+                      {conv.unreadCount > 0 ? (
+                        <Badge variant="violet">
+                          {conv.unreadCount} unread
+                        </Badge>
+                      ) : null}
                     </div>
-                    <p className="mt-0.5 truncate text-xs text-slate-400">
+                    <p
+                      className={`mt-0.5 truncate text-xs ${
+                        conv.unreadCount > 0
+                          ? "font-medium text-slate-200"
+                          : "text-slate-400"
+                      }`}
+                    >
                       {conv.lastMessage}
                     </p>
                   </div>

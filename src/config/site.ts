@@ -30,11 +30,11 @@ export const siteConfig = {
   navItems: [
     { label: "Home", href: "/feed", icon: "home", mobilePrimary: true },
     { label: "Discover People", href: "/discover", icon: "compass", mobilePrimary: true },
-    { label: "Colleges", href: "/colleges", icon: "building", mobilePrimary: true },
+    { label: "Colleges", href: "/colleges", icon: "building" },
     { label: "Communities", href: "/communities", icon: "users", mobilePrimary: true },
     { label: "Events", href: "/events", icon: "calendar" },
     { label: "Opportunities", href: "/opportunities", icon: "briefcase" },
-    { label: "Messages", href: "/messages", icon: "message" },
+    { label: "Messages", href: "/messages", icon: "message", mobilePrimary: true },
     { label: "My Profile", href: "/profile", icon: "user", mobilePrimary: true },
     { label: "Notifications", href: "/notifications", icon: "bell" },
     { label: "Settings", href: "/settings", icon: "settings" },

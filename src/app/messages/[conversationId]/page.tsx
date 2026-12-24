@@ -52,6 +52,16 @@ function ChatRoomContent() {
     const supabase = createClient();
     let isMounted = true;
 
+    const markConversationRead = async (uid: string) => {
+      await supabase
+        .from("messages")
+        .update({ is_read: true })
+        .eq("conversation_id", conversationId)
+        .neq("sender_id", uid)
+        .eq("is_read", false);
+      window.dispatchEvent(new Event("cupid:messages-read"));
+    };
+
     const loadChat = async () => {
       const {
         data: { user },
@@ -96,7 +106,8 @@ function ChatRoomContent() {
       if (msgRows) {
         setMessages(msgRows);
       }
-      setLoading(false);
+      await markConversationRead(user.id);
+      if (isMounted) setLoading(false);
     };
 
     loadChat();
@@ -111,11 +122,17 @@ function ChatRoomContent() {
           table: "messages",
           filter: `conversation_id=eq.${conversationId}`,
         },
-        (payload) => {
+        async (payload) => {
           const incoming = payload.new as ChatMessage;
           setMessages((prev) =>
             prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]
           );
+          const {
+            data: { user },
+          } = await supabase.auth.getUser();
+          if (user && incoming.sender_id !== user.id) {
+            await markConversationRead(user.id);
+          }
         }
       )
       .subscribe();
@@ -216,7 +233,7 @@ function ChatRoomContent() {
         </Link>
       }
     >
-      <Card className="flex h-[540px] flex-col justify-between p-4 sm:p-5">
+      <Card className="mb-4 flex h-[calc(100dvh-16.5rem)] min-h-[360px] flex-col justify-between p-4 sm:p-5 lg:mb-0 lg:h-[560px]">
         {/* Chat Header */}
         {otherUser ? (
           <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
