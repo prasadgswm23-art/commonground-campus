@@ -1,141 +1,189 @@
 "use client";
 
-import React, { useState } from "react";
-import { Send } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { MessageSquare } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { Avatar, Badge, Button, Card, PrototypeBanner } from "@/components/ui/Primitives";
-import { sampleMessageThreads } from "@/data/sampleData";
+import {
+  Avatar,
+  Badge,
+  ButtonLink,
+  Card,
+  EmptyState,
+} from "@/components/ui/Primitives";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import {
+  formatRelativeTime,
+  mapDbProfileToUserProfile,
+  type DbProfileRow,
+} from "@/lib/supabase/queries";
+import type { UserProfile } from "@/types/domain";
+
+interface ConversationListItem {
+  id: string;
+  otherUser: UserProfile;
+  lastMessage: string;
+  updatedAt: string;
+}
 
 export default function MessagesPage() {
-  const [threads, setThreads] = useState(sampleMessageThreads);
-  const [activeId, setActiveId] = useState(sampleMessageThreads[0].id);
-  const [draft, setDraft] = useState("");
+  const [loading, setLoading] = useState(() => isSupabaseConfigured());
+  const [userId, setUserId] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<ConversationListItem[]>([]);
 
-  const activeThread = threads.find((t) => t.id === activeId) ?? threads[0];
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
 
-  const handleSend = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!draft.trim()) return;
+    const supabase = createClient();
+    const loadConversations = async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
 
-    setThreads((prev) =>
-      prev.map((thread) =>
-        thread.id === activeThread.id
-          ? {
-              ...thread,
-              lastMessage: draft.trim(),
-              timeAgo: "Just now",
-              messages: [
-                ...thread.messages,
-                {
-                  id: `local-${Date.now()}`,
-                  sender: "me",
-                  text: draft.trim(),
-                  time: "Just now",
-                },
-              ],
-            }
-          : thread
-      )
+      if (!user) {
+        setLoading(false);
+        return;
+      }
+      setUserId(user.id);
+
+      const { data: convRows } = await supabase
+        .from("conversations")
+        .select(
+          "id, participant_one, participant_two, updated_at, p1:profiles!conversations_participant_one_fkey(id, username, full_name, display_name, avatar_url, course, academic_year, role, affiliation_status, colleges(id, name, short_name), departments(id, name)), p2:profiles!conversations_participant_two_fkey(id, username, full_name, display_name, avatar_url, course, academic_year, role, affiliation_status, colleges(id, name, short_name), departments(id, name))"
+        )
+        .or(`participant_one.eq.${user.id},participant_two.eq.${user.id}`)
+        .order("updated_at", { ascending: false });
+
+      if (!convRows || convRows.length === 0) {
+        setLoading(false);
+        return;
+      }
+
+      const convIds = convRows.map((c) => c.id);
+      const { data: recentMsgs } = await supabase
+        .from("messages")
+        .select("conversation_id, content, created_at")
+        .in("conversation_id", convIds)
+        .order("created_at", { ascending: false });
+
+      const lastMsgByConv = new Map<string, { content: string; created_at: string }>();
+      for (const m of recentMsgs ?? []) {
+        if (!lastMsgByConv.has(m.conversation_id)) {
+          lastMsgByConv.set(m.conversation_id, m);
+        }
+      }
+
+      const mapped: ConversationListItem[] = [];
+      for (const row of convRows) {
+        const rawP1 = Array.isArray(row.p1) ? row.p1[0] : row.p1;
+        const rawP2 = Array.isArray(row.p2) ? row.p2[0] : row.p2;
+        const otherRaw = row.participant_one === user.id ? rawP2 : rawP1;
+        if (!otherRaw) continue;
+
+        const otherUser = mapDbProfileToUserProfile(otherRaw as unknown as DbProfileRow);
+        const lastMsg = lastMsgByConv.get(row.id);
+
+        mapped.push({
+          id: row.id,
+          otherUser,
+          lastMessage: lastMsg?.content ?? "Start a conversation",
+          updatedAt: formatRelativeTime(lastMsg?.created_at ?? row.updated_at),
+        });
+      }
+
+      setConversations(mapped);
+      setLoading(false);
+    };
+
+    loadConversations();
+  }, []);
+
+  if (loading) {
+    return (
+      <AppShell title="Messages" subtitle="Loading your conversations...">
+        <Card className="p-6 text-sm text-slate-400">Loading messages...</Card>
+      </AppShell>
     );
-    setDraft("");
-  };
+  }
+
+  if (!userId) {
+    return (
+      <AppShell
+        title="Messages"
+        subtitle="Direct conversations with classmates and campus members"
+      >
+        <EmptyState
+          icon={<MessageSquare className="h-6 w-6" />}
+          title="Sign in to view your messages"
+          description="Log in or create a student account to message classmates directly."
+          action={
+            <div className="flex flex-wrap justify-center gap-3">
+              <ButtonLink href="/login">Log in</ButtonLink>
+              <ButtonLink href="/signup" variant="secondary">
+                Create Account
+              </ButtonLink>
+            </div>
+          }
+        />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell
       title="Messages"
-      subtitle="Direct conversations respecting each member's messaging permissions"
+      subtitle="Real-time direct conversations with students across Cupid"
+      rightAction={
+        <ButtonLink href="/discover" variant="secondary">
+          Find People
+        </ButtonLink>
+      }
     >
-      <div className="space-y-5">
-        <PrototypeBanner message="Prototype View: Sample conversations only. Real-time messaging and permission enforcement arrive in Milestone 3." />
-
-        <div className="grid gap-5 lg:grid-cols-3">
-          {/* Thread List */}
-          <Card className="p-3 lg:col-span-1">
-            <h2 className="px-2 py-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Conversations
-            </h2>
-            <div className="space-y-1.5">
-              {threads.map((thread) => {
-                const selected = thread.id === activeThread.id;
-                return (
-                  <button
-                    key={thread.id}
-                    type="button"
-                    onClick={() => setActiveId(thread.id)}
-                    className={`flex w-full items-start gap-3 rounded-xl p-3 text-left transition-colors ${
-                      selected
-                        ? "border border-indigo-500/30 bg-indigo-600/15"
-                        : "hover:bg-slate-800/60"
-                    }`}
-                  >
-                    <Avatar initials={thread.participantInitials} size="sm" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-sm font-medium text-white">
-                          {thread.participantName}
-                        </p>
-                        <span className="text-[11px] text-slate-500">{thread.timeAgo}</span>
-                      </div>
-                      <p className="truncate text-xs text-slate-400">{thread.lastMessage}</p>
+      {conversations.length > 0 ? (
+        <div className="space-y-3">
+          {conversations.map((conv) => (
+            <Link
+              key={conv.id}
+              href={`/messages/${conv.id}`}
+              className="block rounded-2xl border border-slate-800/80 bg-[#0e1528]/90 p-4 transition-colors hover:border-indigo-500/40 hover:bg-[#121b33]"
+            >
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex min-w-0 items-center gap-3.5">
+                  <Avatar
+                    initials={conv.otherUser.avatarInitials}
+                    tone={conv.otherUser.avatarTone}
+                    src={conv.otherUser.avatarUrl}
+                    alt={conv.otherUser.displayName}
+                  />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-sm font-semibold text-white">
+                        {conv.otherUser.displayName}
+                      </p>
+                      <Badge variant="indigo">
+                        {conv.otherUser.collegeShortName}
+                      </Badge>
                     </div>
-                  </button>
-                );
-              })}
-            </div>
-          </Card>
-
-          {/* Active Conversation */}
-          <Card className="flex min-h-[420px] flex-col justify-between p-5 lg:col-span-2">
-            <div>
-              <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
-                <div>
-                  <h3 className="text-sm font-semibold text-white">
-                    {activeThread.participantName}
-                  </h3>
-                  <p className="text-xs text-indigo-300">{activeThread.participantCollege}</p>
-                </div>
-                <Badge variant="outline">Prototype Chat</Badge>
-              </div>
-
-              <div className="mt-4 space-y-3">
-                {activeThread.messages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`flex flex-col ${
-                      msg.sender === "me" ? "items-end" : "items-start"
-                    }`}
-                  >
-                    <div
-                      className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm ${
-                        msg.sender === "me"
-                          ? "bg-indigo-600 text-white"
-                          : "border border-slate-800 bg-[#0b1122] text-slate-200"
-                      }`}
-                    >
-                      {msg.text}
-                    </div>
-                    <span className="mt-1 text-[11px] text-slate-500">{msg.time}</span>
+                    <p className="mt-0.5 truncate text-xs text-slate-400">
+                      {conv.lastMessage}
+                    </p>
                   </div>
-                ))}
+                </div>
+                <span className="shrink-0 text-xs text-slate-500">
+                  {conv.updatedAt}
+                </span>
               </div>
-            </div>
-
-            <form onSubmit={handleSend} className="mt-5 flex gap-2 border-t border-slate-800/80 pt-4">
-              <input
-                type="text"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder="Write a message (local prototype)..."
-                className="flex-1 rounded-xl border border-slate-700/80 bg-[#070b16] px-3.5 py-2 text-sm text-white placeholder:text-slate-500"
-              />
-              <Button type="submit" disabled={!draft.trim()}>
-                <Send className="h-4 w-4" />
-                Send
-              </Button>
-            </form>
-          </Card>
+            </Link>
+          ))}
         </div>
-      </div>
+      ) : (
+        <EmptyState
+          icon={<MessageSquare className="h-6 w-6" />}
+          title="No conversations yet"
+          description="Visit Discover People and click Message on any student's profile to start a real-time chat."
+          action={<ButtonLink href="/discover">Discover People</ButtonLink>}
+        />
+      )}
     </AppShell>
   );
 }

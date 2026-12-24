@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Award,
   Building2,
@@ -45,8 +46,10 @@ export function ProfileView({
   initialFollowing?: boolean;
   posts?: Post[];
 }) {
+  const router = useRouter();
   const [following, setFollowing] = useState(initialFollowing);
   const [followBusy, setFollowBusy] = useState(false);
+  const [messageBusy, setMessageBusy] = useState(false);
   const [connectionRequested, setConnectionRequested] = useState(false);
 
   const userPosts =
@@ -57,6 +60,59 @@ export function ProfileView({
   const canPersistFollow = Boolean(
     currentUserId && !profile.isSample && isSupabaseConfigured()
   );
+
+  const handleStartMessage = async () => {
+    if (!currentUserId) {
+      router.push("/login");
+      return;
+    }
+    if (profile.isSample || !isSupabaseConfigured()) {
+      router.push("/messages");
+      return;
+    }
+
+    setMessageBusy(true);
+    try {
+      const supabase = createClient();
+      const [p1, p2] = [currentUserId, profile.id].sort();
+
+      const { data: existing } = await supabase
+        .from("conversations")
+        .select("id")
+        .eq("participant_one", p1)
+        .eq("participant_two", p2)
+        .maybeSingle();
+
+      if (existing?.id) {
+        router.push(`/messages/${existing.id}`);
+        return;
+      }
+
+      const { data: created, error } = await supabase
+        .from("conversations")
+        .insert({ participant_one: p1, participant_two: p2 })
+        .select("id")
+        .single();
+
+      if (!error && created?.id) {
+        router.push(`/messages/${created.id}`);
+        return;
+      }
+
+      const { data: retry } = await supabase
+        .from("conversations")
+        .select("id")
+        .eq("participant_one", p1)
+        .eq("participant_two", p2)
+        .maybeSingle();
+
+      if (retry?.id) {
+        router.push(`/messages/${retry.id}`);
+      }
+    } finally {
+      setMessageBusy(false);
+    }
+  };
 
   const handleToggleFollow = async () => {
     if (!canPersistFollow || !currentUserId) {
@@ -162,10 +218,19 @@ export function ProfileView({
                   >
                     {connectionRequested ? "Request Sent (Prototype)" : "Connect"}
                   </Button>
-                  <ButtonLink href="/messages" variant="ghost">
+                  <Button
+                    variant="ghost"
+                    disabled={messageBusy || profile.messagingPermission === "none"}
+                    onClick={handleStartMessage}
+                    title={
+                      profile.messagingPermission === "none"
+                        ? "This user has disabled direct messages"
+                        : "Send a direct message"
+                    }
+                  >
                     <MessageSquare className="h-4 w-4" />
-                    Message
-                  </ButtonLink>
+                    {messageBusy ? "Opening..." : "Message"}
+                  </Button>
                 </>
               )}
             </div>
