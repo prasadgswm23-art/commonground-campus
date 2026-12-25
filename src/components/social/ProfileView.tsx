@@ -417,7 +417,9 @@ export function ProfileView({
       <div className="space-y-4">
         <h3 className="text-base font-semibold text-white">Recent Posts</h3>
         {userPosts.length > 0 ? (
-          userPosts.map((post) => <PostCard key={post.id} post={post} />)
+          userPosts.map((post) => (
+            <PostCard key={post.id} post={post} currentUserId={currentUserId} />
+          ))
         ) : (
           <EmptyState
             icon={<Users className="h-6 w-6" />}

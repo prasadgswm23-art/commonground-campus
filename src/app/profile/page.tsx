@@ -42,6 +42,7 @@ export default function MyProfilePage() {
         { count: followersCount },
         { count: followingCount },
         { data: postRows },
+        { data: reportRows },
       ] = await Promise.all([
         supabase
           .from("profiles")
@@ -61,11 +62,17 @@ export default function MyProfilePage() {
         supabase
           .from("posts")
           .select(
-            "id, author_id, college_id, department_id, post_type, content, image_url, is_official, created_at"
+            "id, author_id, college_id, department_id, post_type, content, image_url, is_official, created_at, post_likes(user_id), post_comments(id)"
           )
           .eq("author_id", user.id)
           .order("created_at", { ascending: false }),
+        supabase
+          .from("post_reports")
+          .select("post_id")
+          .eq("reporter_id", user.id),
       ]);
+
+      const reportedSet = new Set((reportRows ?? []).map((r) => r.post_id));
 
       if (row) {
         const mappedProfile = mapDbProfileToUserProfile(
@@ -79,7 +86,7 @@ export default function MyProfilePage() {
         if (postRows) {
           setPosts(
             (postRows as unknown as DbPostRow[]).map((p) => ({
-              ...mapDbPostToPost(p),
+              ...mapDbPostToPost(p, user.id, reportedSet),
               author: mappedProfile,
             }))
           );

@@ -47,6 +47,7 @@ function UserProfileContent() {
             { count: followingCount },
             followCheck,
             { data: postRows },
+            reportRes,
           ] = await Promise.all([
             supabase
               .from("follows")
@@ -69,11 +70,21 @@ function UserProfileContent() {
             supabase
               .from("posts")
               .select(
-                "id, author_id, college_id, department_id, post_type, content, image_url, is_official, created_at"
+                "id, author_id, college_id, department_id, post_type, content, image_url, is_official, created_at, post_likes(user_id), post_comments(id)"
               )
               .eq("author_id", row.id)
               .order("created_at", { ascending: false }),
+            user
+              ? supabase
+                  .from("post_reports")
+                  .select("post_id")
+                  .eq("reporter_id", user.id)
+              : Promise.resolve({ data: [] }),
           ]);
+
+          const reportedSet = new Set(
+            (reportRes.data ?? []).map((r) => r.post_id)
+          );
 
           setIsFollowing(Boolean(followCheck.data));
           const mappedProfile = mapDbProfileToUserProfile(
@@ -86,7 +97,7 @@ function UserProfileContent() {
           setProfile(mappedProfile);
           setPosts(
             ((postRows as unknown as DbPostRow[]) ?? []).map((p) => ({
-              ...mapDbPostToPost(p),
+              ...mapDbPostToPost(p, user?.id, reportedSet),
               author: mappedProfile,
             }))
           );

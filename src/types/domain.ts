@@ -118,6 +118,8 @@ export interface Post {
   createdAt: string;
   likesCount: number;
   commentsCount: number;
+  likedByMe?: boolean;
+  reportedByMe?: boolean;
 }
 
 export interface CampusEvent {

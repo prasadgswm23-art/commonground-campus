@@ -121,6 +121,8 @@ export interface DbPostRow {
   is_official: boolean;
   created_at: string;
   profiles?: DbProfileRow | DbProfileRow[] | null;
+  post_likes?: { user_id: string }[] | null;
+  post_comments?: { id: string }[] | null;
 }
 
 export function formatRelativeTime(isoDate: string): string {
@@ -135,9 +137,15 @@ export function formatRelativeTime(isoDate: string): string {
   return new Date(isoDate).toLocaleDateString();
 }
 
-export function mapDbPostToPost(row: DbPostRow): Post {
+export function mapDbPostToPost(
+  row: DbPostRow,
+  currentUserId?: string | null,
+  reportedPostIds?: Set<string>
+): Post {
   const rawAuthor = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
   const author = rawAuthor ? mapDbProfileToUserProfile(rawAuthor) : undefined;
+  const likes = row.post_likes ?? [];
+  const comments = row.post_comments ?? [];
 
   return {
     id: row.id,
@@ -151,7 +159,9 @@ export function mapDbPostToPost(row: DbPostRow): Post {
     imageUrl: row.image_url,
     isSample: false,
     createdAt: formatRelativeTime(row.created_at),
-    likesCount: 0,
-    commentsCount: 0,
+    likesCount: likes.length,
+    commentsCount: comments.length,
+    likedByMe: Boolean(currentUserId && likes.some((l) => l.user_id === currentUserId)),
+    reportedByMe: Boolean(reportedPostIds?.has(row.id)),
   };
 }

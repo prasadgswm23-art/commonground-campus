@@ -54,11 +54,11 @@ export default function FeedPage() {
         data: { user },
       } = await supabase.auth.getUser();
 
-      const [{ data: postRows }, profileRes, followRes] = await Promise.all([
+      const [{ data: postRows }, profileRes, followRes, reportRes] = await Promise.all([
         supabase
           .from("posts")
           .select(
-            "id, author_id, college_id, department_id, post_type, content, image_url, is_official, created_at, profiles(id, username, full_name, display_name, bio, avatar_url, college_id, department_id, course, academic_year, city, hometown, show_hometown, languages, show_languages, interests, talents, goals, profile_visibility, messaging_permission, role, affiliation_status, colleges(id, name, short_name), departments(id, name))"
+            "id, author_id, college_id, department_id, post_type, content, image_url, is_official, created_at, profiles(id, username, full_name, display_name, bio, avatar_url, college_id, department_id, course, academic_year, city, hometown, show_hometown, languages, show_languages, interests, talents, goals, profile_visibility, messaging_permission, role, affiliation_status, colleges(id, name, short_name), departments(id, name)), post_likes(user_id), post_comments(id)"
           )
           .order("created_at", { ascending: false })
           .limit(50),
@@ -76,10 +76,24 @@ export default function FeedPage() {
               .eq("follower_id", user.id)
               .eq("status", "accepted")
           : Promise.resolve({ data: [] }),
+        user
+          ? supabase
+              .from("post_reports")
+              .select("post_id")
+              .eq("reporter_id", user.id)
+          : Promise.resolve({ data: [] }),
       ]);
 
+      const reportedSet = new Set(
+        (reportRes.data ?? []).map((r) => r.post_id)
+      );
+
       if (postRows) {
-        setPosts((postRows as unknown as DbPostRow[]).map(mapDbPostToPost));
+        setPosts(
+          (postRows as unknown as DbPostRow[]).map((row) =>
+            mapDbPostToPost(row, user?.id, reportedSet)
+          )
+        );
       }
       if (profileRes.data) {
         setCurrentProfile(
@@ -369,7 +383,11 @@ export default function FeedPage() {
         ) : filteredPosts.length > 0 ? (
           <div className="space-y-4">
             {filteredPosts.map((post) => (
-              <PostCard key={post.id} post={post} />
+              <PostCard
+                key={post.id}
+                post={post}
+                currentUserId={currentProfile?.id}
+              />
             ))}
           </div>
         ) : (
