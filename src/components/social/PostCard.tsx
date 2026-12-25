@@ -249,6 +249,19 @@ export function PostCard({
         return;
       }
 
+      // Trigger optional Discord webhook alert (non-blocking)
+      if (!error) {
+        fetch("/api/notify-report", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            reason: reportReason,
+            postContent: post.content,
+            postId: post.id,
+          }),
+        }).catch(() => {});
+      }
+
       setReported(true);
       setReportOpen(false);
     } finally {

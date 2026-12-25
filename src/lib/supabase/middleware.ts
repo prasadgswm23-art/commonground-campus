@@ -31,6 +31,20 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
+  // Protect admin-only routes on the server
+  if (
+    request.nextUrl.pathname === "/admin" ||
+    request.nextUrl.pathname.startsWith("/admin/")
+  ) {
+    const isAdmin =
+      user?.email?.toLowerCase() === "prasadgswm23@gmail.com";
+    if (!isAdmin) {
+      const feedUrl = request.nextUrl.clone();
+      feedUrl.pathname = "/feed";
+      return NextResponse.redirect(feedUrl);
+    }
+  }
+
   // Protect authenticated-only routes on the server
   const protectedPaths = ["/profile/edit"];
   const isProtected = protectedPaths.some(
