@@ -39,12 +39,14 @@ export function ProfileView({
   currentUserId,
   initialFollowing = false,
   posts,
+  onPostDeleted,
 }: {
   profile: UserProfile;
   isOwnProfile?: boolean;
   currentUserId?: string | null;
   initialFollowing?: boolean;
   posts?: Post[];
+  onPostDeleted?: (postId: string) => void;
 }) {
   const router = useRouter();
   const [following, setFollowing] = useState(initialFollowing);
@@ -418,7 +420,12 @@ export function ProfileView({
         <h3 className="text-base font-semibold text-white">Recent Posts</h3>
         {userPosts.length > 0 ? (
           userPosts.map((post) => (
-            <PostCard key={post.id} post={post} currentUserId={currentUserId} />
+            <PostCard
+              key={post.id}
+              post={post}
+              currentUserId={currentUserId}
+              onDeleted={onPostDeleted}
+            />
           ))
         ) : (
           <EmptyState

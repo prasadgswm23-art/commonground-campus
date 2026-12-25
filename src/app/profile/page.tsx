@@ -139,6 +139,9 @@ export default function MyProfilePage() {
         isOwnProfile
         currentUserId={userId}
         posts={posts}
+        onPostDeleted={(deletedId) =>
+          setPosts((prev) => prev.filter((p) => p.id !== deletedId))
+        }
       />
     </AppShell>
   );

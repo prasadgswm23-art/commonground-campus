@@ -11,6 +11,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import type { Post } from "@/types/domain";
 import { sampleColleges, sampleProfiles } from "@/data/sampleData";
@@ -47,9 +48,11 @@ interface PostCommentItem {
 export function PostCard({
   post,
   currentUserId,
+  onDeleted,
 }: {
   post: Post;
   currentUserId?: string | null;
+  onDeleted?: (postId: string) => void;
 }) {
   const router = useRouter();
   const author = post.author ?? sampleProfiles.find((p) => p.id === post.authorId);
@@ -71,11 +74,17 @@ export function PostCard({
   const [reportReason, setReportReason] = useState<(typeof REPORT_REASONS)[number]>("Spam");
   const [reported, setReported] = useState(Boolean(post.reportedByMe));
   const [reportBusy, setReportBusy] = useState(false);
+
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [isDeleted, setIsDeleted] = useState(false);
+
   const [actionError, setActionError] = useState<string | null>(null);
 
-  if (!author) return null;
+  if (!author || isDeleted) return null;
 
   const isRealPost = !post.isSample && isSupabaseConfigured();
+  const isOwnPost = Boolean(isRealPost && currentUserId && currentUserId === post.authorId);
 
   const handleToggleLike = async () => {
     setActionError(null);
@@ -269,6 +278,46 @@ export function PostCard({
     }
   };
 
+  const handleDeletePost = async () => {
+    if (!isOwnPost || !currentUserId || deleteBusy) return;
+    setActionError(null);
+    setDeleteBusy(true);
+
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("posts")
+        .delete()
+        .eq("id", post.id)
+        .eq("author_id", currentUserId);
+
+      if (error) {
+        setActionError(error.message);
+        return;
+      }
+
+      if (post.imageUrl) {
+        const marker = "/storage/v1/object/public/post-images/";
+        const idx = post.imageUrl.indexOf(marker);
+        if (idx !== -1) {
+          const storagePath = decodeURIComponent(
+            post.imageUrl.slice(idx + marker.length).split("?")[0]
+          );
+          if (storagePath) {
+            await supabase.storage.from("post-images").remove([storagePath]);
+          }
+        }
+      }
+
+      setIsDeleted(true);
+      onDeleted?.(post.id);
+    } catch {
+      setActionError("Could not delete post. Please try again.");
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
   return (
     <Card className="p-5 transition-colors hover:border-slate-700/80">
       <div className="flex items-start justify-between gap-3">
@@ -370,23 +419,71 @@ export function PostCard({
           </button>
         </div>
 
-        <button
-          type="button"
-          disabled={reported}
-          onClick={() => setReportOpen((prev) => !prev)}
-          className={`inline-flex items-center gap-1 text-xs ${
-            reported
-              ? "cursor-default text-amber-300"
-              : "text-slate-500 hover:text-amber-300"
-          }`}
-        >
-          <Flag className="h-3.5 w-3.5" />
-          <span>{reported ? "Reported" : "Report"}</span>
-        </button>
+        <div className="flex items-center gap-3">
+          {isOwnPost ? (
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmDeleteOpen((prev) => !prev);
+                setReportOpen(false);
+              }}
+              className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-rose-300"
+              aria-label="Delete post"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Delete</span>
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            disabled={reported}
+            onClick={() => {
+              setReportOpen((prev) => !prev);
+              setConfirmDeleteOpen(false);
+            }}
+            className={`inline-flex items-center gap-1 text-xs ${
+              reported
+                ? "cursor-default text-amber-300"
+                : "text-slate-500 hover:text-amber-300"
+            }`}
+          >
+            <Flag className="h-3.5 w-3.5" />
+            <span>{reported ? "Reported" : "Report"}</span>
+          </button>
+        </div>
       </div>
 
       {actionError ? (
         <p className="mt-2 text-xs text-rose-300">{actionError}</p>
+      ) : null}
+
+      {/* Delete Confirmation */}
+      {confirmDeleteOpen && isOwnPost ? (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-950/25 p-3">
+          <span className="text-xs font-medium text-rose-200">
+            Delete this post? This cannot be undone.
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={deleteBusy}
+              onClick={() => setConfirmDeleteOpen(false)}
+              className="rounded-lg px-2.5 py-1 text-xs text-slate-300 hover:text-white"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deleteBusy}
+              onClick={handleDeletePost}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-600/30 px-3 py-1 text-xs font-medium text-rose-100 hover:bg-rose-600/40 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {deleteBusy ? "Deleting..." : "Confirm Delete"}
+            </button>
+          </div>
+        </div>
       ) : null}
 
       {/* Report Reason Drawer */}

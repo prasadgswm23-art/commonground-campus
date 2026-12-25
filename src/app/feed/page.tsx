@@ -387,6 +387,9 @@ export default function FeedPage() {
                 key={post.id}
                 post={post}
                 currentUserId={currentProfile?.id}
+                onDeleted={(deletedId) =>
+                  setPosts((prev) => prev.filter((p) => p.id !== deletedId))
+                }
               />
             ))}
           </div>

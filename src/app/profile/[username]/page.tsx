@@ -146,6 +146,11 @@ function UserProfileContent() {
         currentUserId={currentUserId}
         initialFollowing={isFollowing}
         posts={posts}
+        onPostDeleted={(deletedId) =>
+          setPosts((prev) =>
+            prev ? prev.filter((p) => p.id !== deletedId) : prev
+          )
+        }
       />
     </AppShell>
   );
