@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Building2, MapPin, ShieldCheck, UserPlus, Check } from "lucide-react";
+import { Building2, MapPin, ShieldCheck, UserPlus, Check, Clock } from "lucide-react";
 import type { UserProfile } from "@/types/domain";
 import { Avatar, Badge, Button, Card } from "@/components/ui/Primitives";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
@@ -11,12 +11,16 @@ export function ProfileCard({
   profile,
   currentUserId,
   initialFollowing = false,
+  initialFollowStatus,
 }: {
   profile: UserProfile;
   currentUserId?: string | null;
   initialFollowing?: boolean;
+  initialFollowStatus?: "none" | "pending" | "accepted";
 }) {
-  const [isFollowing, setIsFollowing] = useState(initialFollowing);
+  const [followStatus, setFollowStatus] = useState<"none" | "pending" | "accepted">(
+    initialFollowStatus ?? (initialFollowing ? "accepted" : "none")
+  );
   const [busy, setBusy] = useState(false);
 
   const isOwnCard = Boolean(currentUserId && currentUserId === profile.id);
@@ -26,27 +30,29 @@ export function ProfileCard({
 
   const handleToggleFollow = async () => {
     if (!canPersistFollow || !currentUserId) {
-      setIsFollowing((prev) => !prev);
+      setFollowStatus((prev) => (prev === "none" ? "accepted" : "none"));
       return;
     }
 
     setBusy(true);
     try {
       const supabase = createClient();
-      if (isFollowing) {
+      if (followStatus !== "none") {
         const { error } = await supabase
           .from("follows")
           .delete()
           .eq("follower_id", currentUserId)
           .eq("following_id", profile.id);
-        if (!error) setIsFollowing(false);
+        if (!error) setFollowStatus("none");
       } else {
+        const nextStatus =
+          profile.profileVisibility === "private" ? "pending" : "accepted";
         const { error } = await supabase.from("follows").insert({
           follower_id: currentUserId,
           following_id: profile.id,
-          status: profile.profileVisibility === "private" ? "pending" : "accepted",
+          status: nextStatus,
         });
-        if (!error) setIsFollowing(true);
+        if (!error) setFollowStatus(nextStatus);
       }
     } finally {
       setBusy(false);
@@ -135,15 +141,20 @@ export function ProfileCard({
       <div className="mt-5 flex items-center gap-2 border-t border-slate-800/80 pt-4">
         {!isOwnCard ? (
           <Button
-            variant={isFollowing ? "secondary" : "primary"}
+            variant={followStatus === "none" ? "primary" : "secondary"}
             className="flex-1"
             disabled={busy}
             onClick={handleToggleFollow}
           >
-            {isFollowing ? (
+            {followStatus === "accepted" ? (
               <>
                 <Check className="h-4 w-4" />
                 {canPersistFollow ? "Following" : "Following (Prototype)"}
+              </>
+            ) : followStatus === "pending" ? (
+              <>
+                <Clock className="h-4 w-4" />
+                Requested
               </>
             ) : (
               <>

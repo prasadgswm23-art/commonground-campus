@@ -24,7 +24,9 @@ function UserProfileContent() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [posts, setPosts] = useState<Post[] | undefined>(undefined);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [isFollowing, setIsFollowing] = useState(false);
+  const [followStatus, setFollowStatus] = useState<"none" | "pending" | "accepted">(
+    "none"
+  );
 
   useEffect(() => {
     const load = async () => {
@@ -62,7 +64,7 @@ function UserProfileContent() {
             user
               ? supabase
                   .from("follows")
-                  .select("id")
+                  .select("status")
                   .eq("follower_id", user.id)
                   .eq("following_id", row.id)
                   .maybeSingle()
@@ -86,7 +88,9 @@ function UserProfileContent() {
             (reportRes.data ?? []).map((r) => r.post_id)
           );
 
-          setIsFollowing(Boolean(followCheck.data));
+          setFollowStatus(
+            (followCheck.data?.status as "pending" | "accepted") ?? "none"
+          );
           const mappedProfile = mapDbProfileToUserProfile(
             row as unknown as DbProfileRow,
             {
@@ -144,7 +148,7 @@ function UserProfileContent() {
         profile={profile}
         isOwnProfile={Boolean(currentUserId && currentUserId === profile.id)}
         currentUserId={currentUserId}
-        initialFollowing={isFollowing}
+        initialFollowStatus={followStatus}
         posts={posts}
         onPostDeleted={(deletedId) =>
           setPosts((prev) =>

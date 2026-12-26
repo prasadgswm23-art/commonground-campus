@@ -8,6 +8,7 @@ import {
   Building2,
   Calendar,
   Check,
+  Clock,
   Edit3,
   Lock,
   MapPin,
@@ -31,6 +32,10 @@ import {
   EmptyState,
 } from "@/components/ui/Primitives";
 import { PostCard } from "@/components/social/PostCard";
+import {
+  FollowListModal,
+  type FollowListTab,
+} from "@/components/social/FollowListModal";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
 export function ProfileView({
@@ -38,6 +43,7 @@ export function ProfileView({
   isOwnProfile = false,
   currentUserId,
   initialFollowing = false,
+  initialFollowStatus,
   posts,
   onPostDeleted,
 }: {
@@ -45,11 +51,18 @@ export function ProfileView({
   isOwnProfile?: boolean;
   currentUserId?: string | null;
   initialFollowing?: boolean;
+  initialFollowStatus?: "none" | "pending" | "accepted";
   posts?: Post[];
   onPostDeleted?: (postId: string) => void;
 }) {
   const router = useRouter();
-  const [following, setFollowing] = useState(initialFollowing);
+  const [followStatus, setFollowStatus] = useState<"none" | "pending" | "accepted">(
+    initialFollowStatus ?? (initialFollowing ? "accepted" : "none")
+  );
+  const [followersCount, setFollowersCount] = useState(profile.followersCount);
+  const [followingCount, setFollowingCount] = useState(profile.followingCount);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalTab, setModalTab] = useState<FollowListTab>("followers");
   const [followBusy, setFollowBusy] = useState(false);
   const [messageBusy, setMessageBusy] = useState(false);
   const [connectionRequested, setConnectionRequested] = useState(false);
@@ -118,26 +131,35 @@ export function ProfileView({
 
   const handleToggleFollow = async () => {
     if (!canPersistFollow || !currentUserId) {
-      setFollowing((prev) => !prev);
+      setFollowStatus((prev) => (prev === "none" ? "accepted" : "none"));
       return;
     }
     setFollowBusy(true);
     try {
       const supabase = createClient();
-      if (following) {
+      if (followStatus !== "none") {
+        const wasAccepted = followStatus === "accepted";
         const { error } = await supabase
           .from("follows")
           .delete()
           .eq("follower_id", currentUserId)
           .eq("following_id", profile.id);
-        if (!error) setFollowing(false);
+        if (!error) {
+          setFollowStatus("none");
+          if (wasAccepted) setFollowersCount((c) => Math.max(0, c - 1));
+        }
       } else {
+        const nextStatus =
+          profile.profileVisibility === "private" ? "pending" : "accepted";
         const { error } = await supabase.from("follows").insert({
           follower_id: currentUserId,
           following_id: profile.id,
-          status: profile.profileVisibility === "private" ? "pending" : "accepted",
+          status: nextStatus,
         });
-        if (!error) setFollowing(true);
+        if (!error) {
+          setFollowStatus(nextStatus);
+          if (nextStatus === "accepted") setFollowersCount((c) => c + 1);
+        }
       }
     } finally {
       setFollowBusy(false);
@@ -198,14 +220,19 @@ export function ProfileView({
               ) : (
                 <>
                   <Button
-                    variant={following ? "secondary" : "primary"}
+                    variant={followStatus === "none" ? "primary" : "secondary"}
                     disabled={followBusy}
                     onClick={handleToggleFollow}
                   >
-                    {following ? (
+                    {followStatus === "accepted" ? (
                       <>
                         <Check className="h-4 w-4" />
                         Following
+                      </>
+                    ) : followStatus === "pending" ? (
+                      <>
+                        <Clock className="h-4 w-4" />
+                        Requested
                       </>
                     ) : (
                       <>
@@ -277,16 +304,30 @@ export function ProfileView({
 
           {/* Social Counts */}
           <div className="mt-5 flex flex-wrap gap-6 border-t border-slate-800/80 pt-4 text-sm">
-            <div>
-              <span className="font-semibold text-white">
-                {profile.followersCount + (following ? 1 : 0)}
-              </span>{" "}
+            <button
+              type="button"
+              onClick={() => {
+                if (profile.isSample) return;
+                setModalTab("followers");
+                setModalOpen(true);
+              }}
+              className="text-left transition-colors hover:text-indigo-300"
+            >
+              <span className="font-semibold text-white">{followersCount}</span>{" "}
               <span className="text-slate-400">Followers</span>
-            </div>
-            <div>
-              <span className="font-semibold text-white">{profile.followingCount}</span>{" "}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (profile.isSample) return;
+                setModalTab("following");
+                setModalOpen(true);
+              }}
+              className="text-left transition-colors hover:text-indigo-300"
+            >
+              <span className="font-semibold text-white">{followingCount}</span>{" "}
               <span className="text-slate-400">Following</span>
-            </div>
+            </button>
             <div>
               <span className="font-semibold text-white">{joinedCommunities.length}</span>{" "}
               <span className="text-slate-400">Communities</span>
@@ -435,6 +476,25 @@ export function ProfileView({
           />
         )}
       </div>
+      {modalOpen ? (
+        <FollowListModal
+          key={modalTab}
+          isOpen={modalOpen}
+          initialTab={modalTab}
+          profileId={profile.id}
+          isOwnProfile={isOwnProfile}
+          currentUserId={currentUserId}
+          onClose={() => setModalOpen(false)}
+          onCountsChanged={(delta) => {
+            if (delta.followers) {
+              setFollowersCount((c) => Math.max(0, c + delta.followers!));
+            }
+            if (delta.following) {
+              setFollowingCount((c) => Math.max(0, c + delta.following!));
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }

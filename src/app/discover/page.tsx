@@ -18,7 +18,9 @@ export default function DiscoverPage() {
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [colleges, setColleges] = useState<DbCollege[]>([]);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [followingIds, setFollowingIds] = useState<string[]>([]);
+  const [followStatusMap, setFollowStatusMap] = useState<
+    Record<string, "pending" | "accepted">
+  >({});
 
   const [query, setQuery] = useState("");
   const [collegeId, setCollegeId] = useState("all");
@@ -49,7 +51,7 @@ export default function DiscoverPage() {
           user
             ? supabase
                 .from("follows")
-                .select("following_id")
+                .select("following_id, status")
                 .eq("follower_id", user.id)
             : Promise.resolve({ data: [] }),
         ]);
@@ -63,7 +65,11 @@ export default function DiscoverPage() {
         );
       }
       if (followRows.data) {
-        setFollowingIds(followRows.data.map((f) => f.following_id));
+        const map: Record<string, "pending" | "accepted"> = {};
+        for (const f of followRows.data) {
+          map[f.following_id] = f.status as "pending" | "accepted";
+        }
+        setFollowStatusMap(map);
       }
       setLoading(false);
     };
@@ -271,7 +277,7 @@ export default function DiscoverPage() {
                 key={profile.id}
                 profile={profile}
                 currentUserId={currentUserId}
-                initialFollowing={followingIds.includes(profile.id)}
+                initialFollowStatus={followStatusMap[profile.id] ?? "none"}
               />
             ))}
           </div>

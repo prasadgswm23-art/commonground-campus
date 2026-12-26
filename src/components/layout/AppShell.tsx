@@ -53,6 +53,7 @@ export function AppShell({
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [authUser, setAuthUser] = useState<{
     id: string;
     displayName: string;
@@ -67,13 +68,21 @@ export function AppShell({
     let isMounted = true;
 
     const refreshUnread = async (uid: string) => {
-      const { count } = await supabase
-        .from("messages")
-        .select("*", { count: "exact", head: true })
-        .eq("is_read", false)
-        .neq("sender_id", uid);
+      const [{ count: msgCount }, { count: notifCount }] = await Promise.all([
+        supabase
+          .from("messages")
+          .select("*", { count: "exact", head: true })
+          .eq("is_read", false)
+          .neq("sender_id", uid),
+        supabase
+          .from("notifications")
+          .select("*", { count: "exact", head: true })
+          .eq("recipient_id", uid)
+          .eq("is_read", false),
+      ]);
       if (isMounted) {
-        setUnreadCount(count ?? 0);
+        setUnreadCount(msgCount ?? 0);
+        setUnreadNotifications(notifCount ?? 0);
       }
     };
 
@@ -85,6 +94,7 @@ export function AppShell({
       if (!user) {
         setAuthUser(null);
         setUnreadCount(0);
+        setUnreadNotifications(0);
         return;
       }
 
@@ -125,7 +135,7 @@ export function AppShell({
     };
   }, [pathname]);
 
-  // Subscribe to Realtime message inserts/updates for live unread badge
+  // Subscribe to Realtime message & notification updates for live badges
   useEffect(() => {
     if (!authUser?.id || !isSupabaseConfigured()) return;
     const supabase = createClient();
@@ -139,10 +149,23 @@ export function AppShell({
       setUnreadCount(count ?? 0);
     };
 
+    const fetchUnreadNotifs = async () => {
+      const { count } = await supabase
+        .from("notifications")
+        .select("*", { count: "exact", head: true })
+        .eq("recipient_id", authUser.id)
+        .eq("is_read", false);
+      setUnreadNotifications(count ?? 0);
+    };
+
     const onLocalRead = () => {
       fetchUnread();
     };
+    const onLocalNotifRead = () => {
+      fetchUnreadNotifs();
+    };
     window.addEventListener("cupid:messages-read", onLocalRead);
+    window.addEventListener("cupid:notifications-read", onLocalNotifRead);
 
     const channel = supabase
       .channel(`unread-badge-${authUser.id}`)
@@ -163,10 +186,23 @@ export function AppShell({
           fetchUnread();
         }
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "notifications",
+          filter: `recipient_id=eq.${authUser.id}`,
+        },
+        () => {
+          fetchUnreadNotifs();
+        }
+      )
       .subscribe();
 
     return () => {
       window.removeEventListener("cupid:messages-read", onLocalRead);
+      window.removeEventListener("cupid:notifications-read", onLocalNotifRead);
       supabase.removeChannel(channel);
     };
   }, [authUser?.id]);
@@ -198,6 +234,18 @@ export function AppShell({
           </span>
         </Link>
         <div className="flex items-center gap-2">
+          <Link
+            href="/notifications"
+            aria-label="Notifications"
+            className="relative rounded-xl border border-slate-800 bg-slate-900/70 p-2 text-slate-200 hover:bg-slate-800"
+          >
+            <Bell className="h-5 w-5" />
+            {unreadNotifications > 0 ? (
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white ring-2 ring-[#0a1020]">
+                {unreadNotifications > 9 ? "9+" : unreadNotifications}
+              </span>
+            ) : null}
+          </Link>
           <Link
             href="/messages"
             aria-label="Messages"
@@ -349,6 +397,11 @@ export function AppShell({
                         {unreadCount > 99 ? "99+" : unreadCount}
                       </span>
                     ) : null}
+                    {item.href === "/notifications" && unreadNotifications > 0 ? (
+                      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[11px] font-bold text-white">
+                        {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                      </span>
+                    ) : null}
                   </Link>
                 );
               })}
@@ -421,6 +474,18 @@ export function AppShell({
                 ) : null}
               </div>
               <div className="flex items-center gap-2.5 shrink-0">
+                <Link
+                  href="/notifications"
+                  aria-label="Notifications"
+                  className="relative hidden items-center gap-2 rounded-xl border border-slate-800 bg-[#0e1528] px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:border-indigo-500/40 hover:bg-slate-800/80 lg:inline-flex"
+                >
+                  <Bell className="h-4 w-4 text-indigo-300" />
+                  {unreadNotifications > 0 ? (
+                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
+                      {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                    </span>
+                  ) : null}
+                </Link>
                 <Link
                   href="/messages"
                   className="relative hidden items-center gap-2 rounded-xl border border-slate-800 bg-[#0e1528] px-3.5 py-2 text-xs font-medium text-slate-200 transition-colors hover:border-indigo-500/40 hover:bg-slate-800/80 lg:inline-flex"
